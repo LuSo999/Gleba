@@ -552,5 +552,23 @@
         "type": "int"
       }
     }
-  }
+  },
+  "notifTest": "Test notifications",
+  "notifTestText": "Sends a test notification from the phone and from the server and shows where it fails.",
+  "notifTestPermission": "Notifications are allowed in Android",
+  "notifTestNoPermission": "Notifications are off in Android – allow them in Settings → Apps → Gleba → Notifications",
+  "notifTestLocal": "This notification was made by the phone.",
+  "notifTestLocalSent": "The phone showed a test notification",
+  "notifTestServer": "Server: {devices} phones registered, {delivered} delivered",
+  "@notifTestServer": {
+    "placeholders": {
+      "devices": {
+        "type": "int"
+      },
+      "delivered": {
+        "type": "int"
+      }
+    }
+  },
+  "notifTestHint": "If the server's notification arrived, the regular ones will too. Samsung: set Gleba's battery usage to “Unrestricted”."
 }

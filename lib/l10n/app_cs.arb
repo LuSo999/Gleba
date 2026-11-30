@@ -753,5 +753,23 @@
         "type": "int"
       }
     }
-  }
+  },
+  "notifTest": "Vyzkoušet upozornění",
+  "notifTestText": "Pošle zkušební upozornění z telefonu i ze serveru a ukáže, kde je problém.",
+  "notifTestPermission": "Upozornění jsou v Androidu povolená",
+  "notifTestNoPermission": "Upozornění jsou v Androidu vypnutá – povolte je v Nastavení → Aplikace → Gleba → Oznámení",
+  "notifTestLocal": "Tohle upozornění vytvořil telefon.",
+  "notifTestLocalSent": "Telefon zobrazil zkušební upozornění",
+  "notifTestServer": "Server: registrovaných telefonů {devices}, doručeno {delivered}",
+  "@notifTestServer": {
+    "placeholders": {
+      "devices": {
+        "type": "int"
+      },
+      "delivered": {
+        "type": "int"
+      }
+    }
+  },
+  "notifTestHint": "Pokud přišlo upozornění ze serveru, budou chodit i běžná. Samsung: v nastavení baterie nastavte Glebě „Neomezeno“."
 }

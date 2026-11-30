@@ -29,8 +29,9 @@ class PushService {
     return id;
   }
 
-  Future<void> register(GlebaRepository repo, GlebaUser user, String locale) async {
-    if (!NotificationService.supported || _registeredUid == user.uid) return;
+  /// [force]: register again even if done already (the "test" button).
+  Future<void> register(GlebaRepository repo, GlebaUser user, String locale, {bool force = false}) async {
+    if (!NotificationService.supported || (_registeredUid == user.uid && !force)) return;
     _registeredUid = user.uid;
     final messaging = FirebaseMessaging.instance;
     await messaging.requestPermission();

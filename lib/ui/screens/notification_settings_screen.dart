@@ -5,7 +5,11 @@ import '../../app_state.dart';
 import '../../domain/models.dart';
 import '../../domain/notification_rules.dart';
 import '../../domain/shelf_life.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+
 import '../../services/notification_service.dart';
+import '../../services/push_service.dart';
 import '../labels.dart';
 
 /// Every user has their own notification settings:
@@ -41,6 +45,13 @@ class NotificationSettingsScreen extends ConsumerWidget {
               margin: const EdgeInsets.all(16),
               color: Theme.of(context).colorScheme.tertiaryContainer,
               child: Padding(padding: const EdgeInsets.all(12), child: Text(l.notificationsAndroidOnly)),
+            ),
+          if (NotificationService.supported)
+            ListTile(
+              leading: const Icon(Icons.send_to_mobile_outlined),
+              title: Text(l.notifTest),
+              subtitle: Text(l.notifTestText),
+              onTap: () => testNotifications(context, ref),
             ),
           SwitchListTile(
             secondary: const Icon(Icons.notifications_active_outlined),
@@ -282,4 +293,53 @@ class _TimeButton extends StatelessWidget {
       },
     );
   }
+}
+
+/// "Test notifications": phone permission → a local notification → this phone
+/// registered with the server again → a push from the server; then says
+/// which step failed.
+Future<void> testNotifications(BuildContext context, WidgetRef ref) async {
+  final l = context.l;
+  final user = ref.read(userProvider).value;
+  if (user == null) return;
+  final lines = <String>[];
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const Center(child: CircularProgressIndicator()),
+  );
+  try {
+    final perm = await FirebaseMessaging.instance.getNotificationSettings();
+    final allowed = perm.authorizationStatus == AuthorizationStatus.authorized ||
+        perm.authorizationStatus == AuthorizationStatus.provisional;
+    lines.add(allowed ? '✅ ${l.notifTestPermission}' : '❌ ${l.notifTestNoPermission}');
+    await NotificationService.instance.show({
+      'kind': 'test',
+      'title': '🧊 ${l.notifTest}',
+      'body': l.notifTestLocal,
+      'tag': 'test-local',
+    });
+    lines.add('✅ ${l.notifTestLocalSent}');
+    final locale = ref.read(settingsProvider).locale ?? WidgetsBinding.instance.platformDispatcher.locale;
+    await PushService.instance.register(ref.read(repositoryProvider), user, locale.languageCode, force: true);
+    final res = await FirebaseFunctions.instanceFor(region: 'europe-west3')
+        .httpsCallable('testPush')
+        .call<Map<String, dynamic>>();
+    final devices = (res.data['devices'] as num?)?.toInt() ?? 0;
+    final delivered = (res.data['delivered'] as num?)?.toInt() ?? 0;
+    final errors = (res.data['errors'] as List?)?.join(', ') ?? '';
+    lines.add('${delivered > 0 ? '✅' : '❌'} ${l.notifTestServer(devices, delivered)}${errors.isEmpty ? '' : ' ($errors)'}');
+  } catch (e) {
+    lines.add('❌ $e');
+  }
+  if (!context.mounted) return;
+  Navigator.of(context, rootNavigator: true).pop();
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(l.notifTest),
+      content: Text([...lines, '', l.notifTestHint].join('\n')),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l.done))],
+    ),
+  );
 }

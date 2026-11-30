@@ -37,9 +37,10 @@ function toDate(v: unknown): Date | null {
   return null;
 }
 
+/** Sends to all the user's phones; returns how many got it and the errors. */
 async function sendToUser(uid: string, devices: { id: string; data: Device }[], data: Record<string, string>) {
   const tokens = devices.map((d) => d.data.token).filter(Boolean);
-  if (!tokens.length) return;
+  if (!tokens.length) return { delivered: 0, errors: [] as string[] };
   const res = await getMessaging().sendEachForMulticast({
     tokens,
     data,
@@ -54,6 +55,9 @@ async function sendToUser(uid: string, devices: { id: string; data: Device }[], 
     }
     return null;
   }));
+  const errors = res.responses.filter((r) => !r.success).map((r) => r.error?.code ?? 'unknown');
+  if (errors.length) logger.warn('push errors', { uid, errors });
+  return { delivered: res.successCount, errors };
 }
 
 async function processUser(uid: string, now: Date) {
@@ -101,7 +105,7 @@ async function processUser(uid: string, now: Date) {
   for (const [i, d] of due.entries()) {
     const t = texts(lang, d);
     const single = d.kind === 'soon' || d.kind === 'expired' || d.kind === 'snooze';
-    await sendToUser(uid, devices, {
+    const { delivered } = await sendToUser(uid, devices, {
       kind: d.kind,
       title: t.title,
       body: t.body,
@@ -109,6 +113,8 @@ async function processUser(uid: string, now: Date) {
       householdId: single ? d.items[0].householdId : '',
       itemId: single ? d.items[0].id : '',
     });
+    // Not delivered to any phone (e.g. only stale tokens): try again next run.
+    if (delivered === 0) continue;
     const expireAt = Timestamp.fromMillis(now.getTime() + SENT_TTL_DAYS * 86400000);
     await sentRefs[candidates.indexOf(d)].set({ key: d.key, at: FieldValue.serverTimestamp(), expireAt });
     if (d.kind === 'snooze') await userRef.collection('snoozes').doc(d.items[0].id).delete();
@@ -164,6 +170,23 @@ export const notify = onSchedule(
     logger.info('notify done', { users: uids.size, at: localDate(now, 'Europe/Prague') });
   },
 );
+
+/** "Test notification" from the app: sends one to all the caller's phones
+ * right away and says what happened. */
+export const testPush = onCall({ region: REGION, timeoutSeconds: 30 }, async (req) => {
+  const uid = req.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const devSnap = await db.collection(`users/${uid}/devices`).get();
+  const devices = devSnap.docs.map((d) => ({ id: d.id, data: d.data() as Device })).filter((d) => d.data.token);
+  const lang = langOf(devices[0]?.data.locale);
+  const { delivered, errors } = await sendToUser(uid, devices, {
+    kind: 'test',
+    title: lang === 'cs' ? '🧊 Zkušební upozornění' : '🧊 Test notification',
+    body: lang === 'cs' ? 'Upozornění ze serveru fungují.' : 'Notifications from the server work.',
+    tag: 'test',
+  });
+  return { devices: devices.length, delivered, errors };
+});
 
 // ---------------------------------------------------------------------------
 // AI with the household's shared API key (key stays on the server).
