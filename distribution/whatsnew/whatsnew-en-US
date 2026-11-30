@@ -1,2 +1,1 @@
-• Fix: notifications stopped after reinstalling the app
-• Settings → Notifications → Test notifications: shows whether notifications work and where the problem is
+• Fix: the phone could not subscribe to server notifications ("API disabled" error), so expiry reminders never arrived

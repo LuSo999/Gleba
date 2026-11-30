@@ -1,2 +1,1 @@
-• Oprava: upozornění nechodila po přeinstalování aplikace
-• Nastavení → Upozornění → Vyzkoušet upozornění: ukáže, jestli upozornění fungují a kde je případně problém
+• Oprava: telefon se nepřihlásil k odběru upozornění ze serveru (chyba „API disabled“), proto upozornění na končící potraviny nechodila

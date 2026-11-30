@@ -38,6 +38,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Firebase Messaging (SDK 25+): without this getToken() fails with
+             "API disabled" and the phone never registers for push -->
+        <meta-data
+            android:name="firebase_messaging_installation_id_enabled"
+            android:value="true" />
+
         <!-- Privacy policy for Health Connect (rationale on Android 13 and lower,
              permission usage on 14+): opens the policy in the browser -->
         <activity
