@@ -5,6 +5,8 @@
  *    every user (their own rules, all their households) and sends them via FCM.
  *    Members who opted in also get one summary of what the others in the
  *    household added / ate / threw away since the last summary.
+ *  - expiring: read-only GET /api/expiring for one household, token protected
+ *    (morning digest assistant, home kiosk). See README → API.
  *
  * Only a scheduled function (no Firestore triggers), so it works whatever
  * region the Firestore database is in.
@@ -14,11 +16,13 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
+import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions';
 
 import { AiError, callProvider, defaultModels, listModels, type Provider } from './ai.js';
 import { activityText, langOf, texts } from './i18n.js';
+import { handleExpiring, type RawItem } from './expiring.js';
 import { appUuid, offHasProduct, submitToOff, type OffAccount } from './off.js';
 import { defaultPrefs, plan, type Item, type Prefs, type Rule } from './planner.js';
 import { localDate, localMinutes } from './time.js';
@@ -328,3 +332,45 @@ export const deleteAccount = onCall({ region: REGION, timeoutSeconds: 120 }, asy
   logger.info('account deleted', { households: households.size });
   return { ok: true };
 });
+
+// ---------------------------------------------------------------------------
+// Read-only "what needs eating" API for one household (README → API).
+// Token and household come from Secret Manager; replacing them needs no code change.
+
+const EXPIRING_API_TOKEN = defineSecret('EXPIRING_API_TOKEN');
+const EXPIRING_API_HOUSEHOLD = defineSecret('EXPIRING_API_HOUSEHOLD');
+
+export const expiring = onRequest(
+  {
+    region: REGION,
+    maxInstances: 2,
+    concurrency: 20,
+    memory: '256MiB',
+    timeoutSeconds: 20,
+    invoker: 'public',
+    secrets: [EXPIRING_API_TOKEN, EXPIRING_API_HOUSEHOLD],
+  },
+  (req, res) => handleExpiring(req, res, {
+    token: EXPIRING_API_TOKEN.value().trim(),
+    householdId: EXPIRING_API_HOUSEHOLD.value().trim(),
+    async loadItems(householdId, until) {
+      const snap = await db.collection(`households/${householdId}/items`)
+        .where('status', '==', 'active')
+        .where('expiryDate', '<', Timestamp.fromDate(until))
+        .orderBy('expiryDate')
+        .get();
+      return snap.docs.map((d): RawItem => ({
+        id: d.id,
+        name: d.get('name'),
+        quantity: d.get('quantity'),
+        unit: d.get('unit'),
+        locationType: d.get('locationType'),
+        locationId: d.get('locationId'),
+        status: d.get('status'),
+        expiryDate: toDate(d.get('expiryDate')),
+      }));
+    },
+    // Never log the request (URL contains ?token=), only the error itself.
+    onError: (e) => logger.error('expiring failed', { error: e instanceof Error ? e.message : String(e) }),
+  }),
+);

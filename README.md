@@ -77,6 +77,47 @@ Nasazuje GitHub Action **Deploy to Firebase** při každé změně v `main` (neb
 3. U účtu → **Keys** → **Add key** → **JSON** → stáhne se soubor.
 4. GitHub → repozitář → **Settings → Secrets and variables → Actions → New repository secret**: název `FIREBASE_SERVICE_ACCOUNT`, hodnota = celý obsah JSON souboru. Soubor pak smažte.
 
+### API: co je potřeba sníst (jen čtení)
+`GET https://gleba-e9a60.web.app/api/expiring?days=3` vrátí potraviny jedné domácnosti, kterým do `days` dnů (0–30, výchozí 3) končí datum spotřeby, **včetně už prošlých**. Je určené pro ranní přehled a domácí kiosk, přihlášení do aplikace nepotřebuje.
+
+- Funkce `expiring` (`functions/src/expiring.ts`, region `europe-west3`, max. 2 instance), na Hostingu přes rewrite `/api/expiring`.
+- **Token** (jen pro čtení) se posílá hlavičkou `Authorization: Bearer <token>`, nebo parametrem `?token=<token>` pro klienty, kteří neumí hlavičky.
+- Token platí jen pro **jednu domácnost**. Token i ID domácnosti jsou v Secret Manageru (`EXPIRING_API_TOKEN`, `EXPIRING_API_HOUSEHOLD`), v repozitáři nejsou.
+- Vrací jen aktivní položky (ne snězené, vyhozené, smazané ani sloučené) s datem. `expiresOn` a `daysLeft` jsou kalendářní dny v `Europe/Prague`. Řazení: datum, pak název.
+- `location`: `lednice` / `mrazák` / `spíž` / `jinde` (podle umístění položky).
+- Chyby: `400 {"error":"invalid_days"}`, `401 {"error":"unauthorized"}`, `405 {"error":"method_not_allowed"}`, `500 {"error":"internal"}`.
+- Hlavičky: `Content-Type: application/json; charset=utf-8`, `Cache-Control: private, max-age=300`, CORS `*` bez credentials.
+
+```bash
+curl "https://gleba-e9a60.web.app/api/expiring?days=3&token=$TOKEN"
+curl -H "Authorization: Bearer $TOKEN" "https://gleba-e9a60.web.app/api/expiring?days=3"
+```
+
+```json
+{"generatedAt":"2026-12-05T06:00:00+01:00","timezone":"Europe/Prague","days":3,"count":1,
+ "items":[{"id":"abc123","name":"Jogurt bílý","quantity":2,"unit":"ks","location":"lednice",
+           "expiresOn":"2026-12-04","daysLeft":-1,"expired":true}]}
+```
+
+**První nastavení** (jednorázově, před nasazením; jinak nasazení funkcí selže, protože secrets neexistují):
+```bash
+# 1) ID domácnosti: Firestore → households → dokument, kde je vaše uid v memberIds
+printf '%s' '<ID_DOMACNOSTI>' | firebase functions:secrets:set EXPIRING_API_HOUSEHOLD --project gleba-e9a60 --data-file=-
+# 2) náhodný token (256 bitů), uložte si ho do správce hesel
+openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n' | tee /dev/tty | firebase functions:secrets:set EXPIRING_API_TOKEN --project gleba-e9a60 --data-file=-
+# 3) nasazovací účet z GitHubu (role Editor) neumí měnit IAM secretů → přístup funkce k nim povolte ručně
+for s in EXPIRING_API_TOKEN EXPIRING_API_HOUSEHOLD; do
+  gcloud secrets add-iam-policy-binding $s --project gleba-e9a60 \
+    --member=serviceAccount:420766037857-compute@developer.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+done
+# 4) token v URL (?token=) se jinak objeví v logu požadavků Cloud Run → vyřadit ty logy
+gcloud logging sinks update _Default --project gleba-e9a60 \
+  --add-exclusion='name=expiring-requests,filter=resource.type="cloud_run_revision" AND resource.labels.service_name="expiring" AND log_name:"run.googleapis.com%2Frequests"'
+```
+Pak nasazení jako obvykle: merge do `main` → GitHub Action **Deploy to Firebase** (nasadí funkci i rewrite na Hostingu). Ručně jde jen funkce: `firebase deploy --only functions:expiring --project gleba-e9a60`; rewrite `/api/expiring` potřebuje i nasazení Hostingu, do té doby funguje přímá adresa funkce z výpisu nasazení.
+
+**Výměna tokenu** (bez změny kódu): krok 2 s novým tokenem a pak znovu nasadit funkci (`firebase deploy --only functions:expiring`, nebo v GitHubu Actions → Deploy to Firebase → Run workflow), aby si načetla novou verzi. Starou verzi pak zrušte: `firebase functions:secrets:prune --project gleba-e9a60`. Stejně se mění domácnost (krok 1).
+
 ### Příspěvky do Open Food Facts (volitelné)
 Produkty, které nikde nebyly a uživatel je zadal, umí Gleba se souhlasem uživatele poslat do [Open Food Facts](https://world.openfoodfacts.org) (jen název, značka, kategorie; nikdy existující produkty nepřepisuje). Posílá je server společným účtem aplikace:
 1. Založte na Open Food Facts účet pro aplikaci (např. `gleba-app`) a vyplňte jejich formulář pro používání API.
