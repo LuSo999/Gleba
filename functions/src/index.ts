@@ -37,23 +37,27 @@ function toDate(v: unknown): Date | null {
   return null;
 }
 
+/**
+ * New app versions register with a Firebase Installation ID (FID, ~22 chars)
+ * and store it in `token`; old versions stored a legacy FCM registration
+ * token (long, contains ':'). Each needs a different message target.
+ */
+export function isLegacyToken(id: string): boolean {
+  return id.length > 64 || id.includes(':');
+}
+
 /** Sends to all the user's phones; returns how many got it and the errors. */
 async function sendToUser(uid: string, devices: { id: string; data: Device }[], data: Record<string, string>) {
-  const tokens = devices.map((d) => d.data.token).filter(Boolean);
-  if (!tokens.length) return { delivered: 0, errors: [] as string[] };
-  const res = await getMessaging().sendEachForMulticast({
-    tokens,
-    data,
-    android: { priority: 'high', ttl: 6 * 3600 * 1000 },
-  });
-  // Forget devices whose token is no longer valid (app uninstalled, etc.).
+  const targets = devices.filter((d) => d.data.token);
+  if (!targets.length) return { delivered: 0, errors: [] as string[] };
+  const android = { priority: 'high' as const, ttl: 6 * 3600 * 1000 };
+  const res = await getMessaging().sendEach(targets.map((d) => isLegacyToken(d.data.token)
+    ? { token: d.data.token, data, android }
+    : { fid: d.data.token, data, android }));
+  // Forget phones that are no longer registered (app uninstalled, reinstalled…).
   await Promise.all(res.responses.map((r, i) => {
     const code = r.error?.code ?? '';
-    if (code.includes('registration-token-not-registered') || code.includes('invalid-argument')) {
-      const dev = devices.find((d) => d.data.token === tokens[i]);
-      return dev ? db.doc(`users/${uid}/devices/${dev.id}`).delete() : null;
-    }
-    return null;
+    return code.includes('not-registered') ? db.doc(`users/${uid}/devices/${targets[i].id}`).delete() : null;
   }));
   const errors = res.responses.filter((r) => !r.success).map((r) => r.error?.code ?? 'unknown');
   if (errors.length) logger.warn('push errors', { uid, errors });
