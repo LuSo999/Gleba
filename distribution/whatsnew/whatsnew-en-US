@@ -1,1 +1,2 @@
-• Fix: the phone could not subscribe to server notifications ("API disabled" error), so expiry reminders never arrived
+• Fix: server notifications (expiring food, morning digest) now really reach the phone
+• The version number is shown in Android Settings → Apps → Gleba

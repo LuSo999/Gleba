@@ -1,1 +1,2 @@
-• Oprava: telefon se nepřihlásil k odběru upozornění ze serveru (chyba „API disabled“), proto upozornění na končící potraviny nechodila
+• Oprava: upozornění ze serveru (na končící potraviny, ranní souhrn) teď opravdu dorazí do telefonu
+• Číslo verze je vidět v Nastavení Androidu → Aplikace → Gleba
