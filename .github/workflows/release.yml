@@ -55,7 +55,7 @@ jobs:
         run: |
           flutter pub get
           # Every Play upload needs a higher versionCode: use the run number.
-          flutter build appbundle --release --build-number=$((100 + ${{ github.run_number }}))
+          flutter build appbundle --release --build-name=1.0.${{ github.run_number }} --build-number=$((100 + ${{ github.run_number }}))
 
       - uses: actions/upload-artifact@v4
         with:
